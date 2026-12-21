@@ -24,7 +24,9 @@ const RECENTS_KEY = "directo:recientes";
 // Detección de TV (Android TV, Fire TV, Samsung Tizen, LG webOS, etc.). También se fuerza con ?tv=1
 const IS_TV =
     /Tizen|Web0S|webOS|SMART-TV|SmartTV|AFT[A-Z]|Android TV|GoogleTV|BRAVIA|HbbTV|NetCast|VIDAA|Roku|CrKey|; TV/i.test(navigator.userAgent) ||
-    /[?&]tv=1/.test(location.search);
+    /[?&]tv=1/.test(location.search) ||
+    // Muchas cajas Android TV no se identifican como TV: Android sin pantalla táctil = TV
+    (/Android/i.test(navigator.userAgent) && navigator.maxTouchPoints === 0);
 if (IS_TV) document.documentElement.classList.add("tv", "dpad");
 
 const $ = (id) => document.getElementById(id);
@@ -2192,6 +2194,24 @@ function playHls(url, id) {
     }
 }
 
+// Control remoto dentro del reproductor nativo
+function teclaNativa(tecla) {
+    const player = window.ExoPlayer;
+    const cambiar = { KEYCODE_DPAD_UP: 1, KEYCODE_CHANNEL_UP: 1, KEYCODE_DPAD_DOWN: -1, KEYCODE_CHANNEL_DOWN: -1 }[tecla];
+    if (tecla === "KEYCODE_BACK") {
+        player.close();
+        stopPlayback(); // vuelve directo a la lista
+    } else if (cambiar) {
+        player.close();
+        setTimeout(() => zap(cambiar), 300); // le damos tiempo a cerrar antes de abrir el otro canal
+    } else if (["KEYCODE_DPAD_CENTER", "KEYCODE_ENTER", "KEYCODE_MEDIA_PLAY_PAUSE"].includes(tecla)) {
+        player.showController();
+        player.playPause();
+    } else if (tecla === "KEYCODE_DPAD_LEFT" || tecla === "KEYCODE_DPAD_RIGHT") {
+        player.showController();
+    }
+}
+
 // Convierte una llave hexadecimal (la que usa Shaka) a base64url (la que pide ClearKey nativo)
 function hexToB64Url(hex) {
     const bytes = hex.match(/.{1,2}/g).map((b) => parseInt(b, 16));
@@ -2273,11 +2293,8 @@ function reproducirCanalNativo(option) {
             if (evento.eventType === "TOUCH_EVENT" && evento.eventAction === "ACTION_UP") {
                 window.ExoPlayer.showController();
             }
-            // El botón "Atrás" tampoco cierra solo: lo cerramos nosotros
-            if (evento.eventType === "KEY_EVENT" && evento.eventAction === "ACTION_UP" &&
-                evento.eventKeycode === "KEYCODE_BACK") {
-                window.ExoPlayer.close();
-            }
+            // Con el reproductor nativo abierto, las teclas del control llegan solo por acá
+            if (evento.eventType === "KEY_EVENT" && evento.eventAction === "ACTION_UP") teclaNativa(evento.eventKeycode);
         },
         function (error) {
             console.error("Error en ExoPlayer nativo:", error);
@@ -2628,7 +2645,10 @@ $("btn-lupa").onclick = () => (el.bar.classList.contains("hidden") ? startSearch
 
 el.search.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
-        if (inCatalog()) el.search.blur();
+        if (document.documentElement.classList.contains("dpad")) {
+            e.preventDefault();
+            moveFocus("down"); // con control remoto: pasa a lo que está debajo del buscador
+        } else if (inCatalog()) el.search.blur();
         else if (!state.searchOpen) openSearch();
         else el.search.blur(); // cierra el teclado, deja los resultados a la vista
     }
@@ -2684,6 +2704,8 @@ function focusables() {
     const sel = 'button:not([disabled]):not([tabindex="-1"]), input, [tabindex="0"]';
     return [...document.querySelectorAll(sel)].filter((n) => {
         if (n.closest("#controls")) return false;
+        // Las estrellas tapan las tarjetas y traban el recorrido (el favorito se marca desde el reproductor)
+        if (n.classList.contains("fav-star")) return false;
         if (state.watch && !n.closest("#watch")) return false;
         if (state.searchOpen && !n.closest("#search-bar, #search-panel")) return false;
         const r = n.getBoundingClientRect();
@@ -2691,30 +2713,52 @@ function focusables() {
     });
 }
 
+// Último lugar enfocado: si la pantalla se vuelve a dibujar, seguimos desde ahí y no desde el principio
+let lastSpot = null;
+document.addEventListener("focusin", (e) => {
+    const r = e.target.getBoundingClientRect();
+    lastSpot = { x: r.left + r.width / 2 + window.scrollX, y: r.top + r.height / 2 + window.scrollY };
+});
+
+function focusOn(n) {
+    n.focus({ preventScroll: true });
+    // Centrado, para que no quede escondido detrás del header o de la barra inferior
+    n.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
 function moveFocus(dir) {
     const cur = document.activeElement;
-    const list = focusables().filter((n) => n !== cur);
+    const all = focusables();
     if (!cur || cur === document.body || !cur.getBoundingClientRect().width) {
-        const first = list[0];
-        if (first) first.focus();
+        const dist = (n) => {
+            const r = n.getBoundingClientRect();
+            return Math.hypot(r.left + r.width / 2 + window.scrollX - lastSpot.x, r.top + r.height / 2 + window.scrollY - lastSpot.y);
+        };
+        if (lastSpot) all.sort((m, n) => dist(m) - dist(n));
+        if (all[0]) focusOn(all[0]);
         return;
     }
     const a = cur.getBoundingClientRect();
     const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const horizontal = dir === "left" || dir === "right";
     let best = null, bestScore = Infinity;
-    for (const n of list) {
+    for (const n of all) {
+        if (n === cur) continue;
         const r = n.getBoundingClientRect();
         const dx = r.left + r.width / 2 - ax, dy = r.top + r.height / 2 - ay;
-        let prim, sec;
-        if (dir === "left" && dx < -2) [prim, sec] = [-dx, Math.abs(dy)];
-        else if (dir === "right" && dx > 2) [prim, sec] = [dx, Math.abs(dy)];
-        else if (dir === "up" && dy < -2) [prim, sec] = [-dy, Math.abs(dx)];
-        else if (dir === "down" && dy > 2) [prim, sec] = [dy, Math.abs(dx)];
+        let prim;
+        if (dir === "left" && dx < -2) prim = -dx;
+        else if (dir === "right" && dx > 2) prim = dx;
+        else if (dir === "up" && dy < -2) prim = -dy;
+        else if (dir === "down" && dy > 2) prim = dy;
         else continue;
-        const score = prim + sec * 2.5;
+        // ¿Está en la misma fila (izquierda/derecha) o columna (arriba/abajo)?
+        const inLine = horizontal ? r.top < a.bottom && r.bottom > a.top : r.left < a.right && r.right > a.left;
+        // En horizontal se prefiere siempre la misma fila; en vertical, la fila más cercana
+        const score = prim + Math.abs(horizontal ? dy : dx) * (inLine ? 0.3 : 2.5) + (horizontal && !inLine ? 10000 : 0);
         if (score < bestScore) [best, bestScore] = [n, score];
     }
-    if (best) best.focus();
+    if (best) focusOn(best);
 }
 
 // Teclas de Tizen (Samsung): hay que registrarlas
@@ -2741,7 +2785,7 @@ document.addEventListener("keydown", (e) => {
     const chDown = k === 428 || e.key === "ChannelDown" || (inFs() && k === 34);
     if (chUp || chDown) {
         e.preventDefault();
-        zap(chUp ? 1 : -1);
+        if (!e.repeat) zap(chUp ? 1 : -1);
         return;
     }
     // Reproducir / pausar
@@ -2753,8 +2797,8 @@ document.addEventListener("keydown", (e) => {
     if (dir) {
         root.classList.add("dpad"); // activa el resaltado de foco
         if (inFs()) {
-            if (dir === "up") zap(1); // arriba = canal siguiente
-            else if (dir === "down") zap(-1);
+            if (dir === "left" || dir === "right") showControls();
+            else if (!e.repeat) zap(dir === "up" ? 1 : -1); // arriba = canal siguiente
             e.preventDefault();
             return;
         }
