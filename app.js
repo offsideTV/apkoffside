@@ -11,6 +11,8 @@ async function leerLista() {
 }
 const PELICULAS_REMOTA = "https://raw.githubusercontent.com/offsideTV/lista/refs/heads/main/peliculas.json";
 const PELICULAS_LOCAL = "peliculas.json"; // copia de respaldo si no hay conexión (opcional)
+const BANNERS_REMOTA = "https://raw.githubusercontent.com/offsideTV/lista/refs/heads/main/banners.json";
+const BANNERS_LOCAL = "banners.json"; // copia de respaldo si no hay conexión (opcional)
 const SERIES_REMOTA = "https://raw.githubusercontent.com/offsideTV/lista/refs/heads/main/series.json";
 const SERIES_LOCAL = "series.json"; // copia de respaldo si no hay conexión (opcional)
 const SERIES_PROG_KEY = "directo:series-progreso"; // último capítulo y capítulos vistos por serie
@@ -45,7 +47,6 @@ const el = {
     search: $("search"),
     clear: $("search-clear"),
     chips: $("chips"),
-    homeChips: $("home-chips"),
     count: $("count"),
     info: $("info"),
     strip: $("strip"),
@@ -67,11 +68,17 @@ const el = {
     seriesChips: $("series-chips"),
     serieDetail: $("serie-detail"),
     header: $("app-header"),
+    watch: $("watch"),
+    watchBack: $("watch-back"),
     bar: $("search-bar"),
     panel: $("search-panel"),
     searchScroll: $("search-scroll"),
     searchClose: $("search-close"),
-    navs: { home: $("nav-home"), movies: $("nav-movies"), series: $("nav-series"), search: $("nav-search"), favs: $("nav-favs") },
+    navs: Object.fromEntries(
+        Object.entries({ home: "nav-home", movies: "nav-movies", series: "nav-series", search: "nav-search", favs: "nav-favs" })
+            .map(([k, id]) => [k, $(id)])
+            .filter(([, node]) => node) // Películas y Series ya no están en la barra: se abren desde los banners
+    ),
 };
 
 const ctl = {
@@ -83,6 +90,7 @@ const ctl = {
     time: $("c-time"),
     live: $("c-live"),
 };
+const topBar = $("frame-top");
 const HIDE = ["opacity-0", "pointer-events-none"];
 let hideTimer = null;
 
@@ -103,6 +111,8 @@ const state = {
     serie: null, // serie abierta
     serieNow: null, // capítulo que se está reproduciendo: { s: temporada, e: capítulo }
     serieSeason: 1, // temporada visible en la ficha
+    watch: false, // pantalla de reproducción abierta
+    banners: [], // banners del carrusel (banners.json)
     searchOpen: false, // panel de resultados abierto
     cat: "all", // categoría activa en el panel de búsqueda
     homeCat: "all", // categoría activa en Inicio
@@ -206,6 +216,9 @@ function normalizeChannel(c, i) {
     if (!options.length && c.streamUrl)
         options.push({ label: "Opción 1", url: c.streamUrl, keyId: c.keyId || "", key: c.key || "" });
 
+    // Con más de una señal, los botones dicen "Reproductor 1", "Reproductor 2"… (no el nombre que venga en lista.json)
+    if (options.length > 1) options.forEach((o, k) => (o.label = `Reproductor ${k + 1}`));
+
     const name = c.name || "Canal sin nombre";
     return {
         id: String(c.id ?? `${name}-${i}`),
@@ -229,8 +242,9 @@ async function cargarCanales() {
 
         el.count.textContent = `${state.channels.length} canales`;
         renderHome();
+        cargarBanners();
         if (IS_TV) {
-            const first = el.homeChips.querySelector("button");
+            const first = el.home.querySelector("button");
             if (first) first.focus({ preventScroll: true });
         }
     } catch (err) {
@@ -243,6 +257,147 @@ async function cargarCanales() {
         );
     }
 }
+
+// ---------- Banners (banners.json) ----------
+async function leerBanners() {
+    const conTiempo = async (url) => {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 5000);
+        try {
+            const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return await r.json();
+        } finally {
+            clearTimeout(t);
+        }
+    };
+    try {
+        return await conTiempo(BANNERS_REMOTA);
+    } catch {
+        return conTiempo(BANNERS_LOCAL);
+    }
+}
+
+// Tipo de banner: canal (por defecto), película o serie
+function kindOf(b) {
+    const t = fold(b.type || b.tipo || (b.movie || b.pelicula ? "movie" : b.serie || b.series ? "series" : "channel"));
+    return /pel|movie/.test(t) ? "movie" : /seri/.test(t) ? "series" : "channel";
+}
+
+function normalizeBanner(b) {
+    const date = (v) => {
+        const t = v ? Date.parse(v) : NaN;
+        return Number.isNaN(t) ? null : t;
+    };
+    return {
+        image: String(b.image || b.img || "").trim(),
+        title: String(b.title || "").trim(),
+        subtitle: String(b.subtitle || "").trim(),
+        badge: String(b.badge || "En vivo").trim(),
+        button: String(b.button || "Ver ahora").trim(),
+        kind: kindOf(b),
+        target: String(b.target ?? b.channel ?? b.canal ?? b.movie ?? b.pelicula ?? b.serie ?? b.series ?? "").trim(),
+        option: Math.max(0, parseInt(b.option, 10) || 0),
+        position: String(b.position || "center"),
+        from: date(b.from),
+        until: date(b.until),
+    };
+}
+
+async function cargarBanners() {
+    let list = [];
+    try {
+        const data = await leerBanners();
+        list = (Array.isArray(data) ? data : data.banners || [])
+            .filter((b) => b && b.show !== false)
+            .map(normalizeBanner)
+            .filter((b) => b.image && b.target);
+    } catch (err) {
+        console.warn("Sin banners:", err);
+    }
+    if (!list.length && !state.banners.length) return;
+    state.banners = list;
+    if (state.tab === "home" && state.channels.length) renderHome();
+}
+
+// Convierte los banners vigentes en slides del carrusel.
+// Los de canal solo se muestran si el canal existe; películas y series se buscan al tocar (el catálogo carga bajo demanda).
+function bannerSlides() {
+    const now = Date.now();
+    return state.banners
+        .map((b) => {
+            if ((b.from && now < b.from) || (b.until && now > b.until)) return null;
+            let c = null;
+            if (b.kind === "channel") {
+                const key = fold(b.target);
+                c = byId.get(b.target) || state.channels.find((x) => fold(x.name) === key);
+                if (!c) return null;
+            }
+            return {
+                kind: b.kind,
+                target: b.target,
+                c,
+                name: c ? c.name : b.title || b.target,
+                option: c ? Math.min(b.option, Math.max(0, c.options.length - 1)) : b.option,
+                title: b.title,
+                subtitle: b.subtitle,
+                badge: b.badge,
+                button: b.button,
+                img: b.image,
+                position: b.position,
+                label: c ? c.name : b.kind === "movie" ? "Película" : "Serie",
+            };
+        })
+        .filter(Boolean);
+}
+
+const waitFor = (fn, ms = 20000) =>
+    new Promise((res) => {
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+            if (fn() || Date.now() - t0 > ms) {
+                clearInterval(iv);
+                res(fn());
+            }
+        }, 150);
+    });
+
+// Acción del botón del banner: abre el canal, la película o la serie
+async function openBanner(s) {
+    if (s.kind === "channel") {
+        play(s.c, s.option);
+        if (IS_TV) enterFs();
+        return;
+    }
+    const movie = s.kind === "movie";
+    setTab(movie ? "movies" : "series"); // carga el catálogo si todavía no se cargó
+    if (!(await waitFor(() => (movie ? state.moviesReady : state.seriesReady)))) return;
+    const list = movie ? state.movies : state.series;
+    const key = fold(s.target);
+    const titleOf = (x) => x.key || fold(x.title);
+    const item =
+        list.find((x) => x.id === s.target) ||
+        list.find((x) => titleOf(x) === key) ||
+        list.find((x) => titleOf(x).includes(key));
+    if (!item) return; // no está en el catálogo: queda en la pestaña
+    if (movie) openMovie(item, Math.min(s.option, Math.max(0, item.servers.length - 1)));
+    else openSerie(item);
+}
+
+const channelSlide = (c) => ({
+    kind: "channel",
+    target: c.id,
+    name: c.name,
+    c,
+    option: 0,
+    title: c.name,
+    subtitle: c.category ? c.category + " • Señal en vivo" : "Señal en vivo",
+    badge: "En vivo",
+    button: "Ver en vivo",
+    img: "",
+    position: "center",
+    label: c.category || "",
+});
 
 // ---------- Pantallas, tarjetas y filtros ----------
 const byId = new Map();
@@ -278,22 +433,25 @@ function refreshActive() {
 }
 
 function buildCard(c, view, inRow) {
+    const strip = view === "strip";
     const wrap = h(
         "div",
         inRow
-            ? view === "strip"
-                ? "relative w-[34vw] max-w-[150px] shrink-0 snap-start sm:w-40"
-                : "relative w-[43vw] max-w-[200px] shrink-0 snap-start sm:w-48"
+            ? strip
+                ? "relative w-[38vw] max-w-[160px] shrink-0 snap-start sm:w-40"
+                : "relative w-[58vw] max-w-[220px] shrink-0 snap-start sm:w-56"
             : "relative min-w-0"
     );
     const btn = h("button", "block w-full text-left transition-transform active:scale-[.97]");
 
+    // La tarjeta completa (imagen + texto) es la que se resalta cuando está en vivo
     const tile = h(
         "div",
-        "relative aspect-[16/10] w-full overflow-hidden rounded-[22px] shadow-[0_10px_26px_-14px_rgba(0,0,0,.95)]"
+        "group relative w-full overflow-hidden rounded-2xl bg-ink-900/80 ring-1 ring-white/5 shadow-[0_10px_26px_-14px_rgba(0,0,0,.95)] transition hover:ring-white/15"
     );
-    tile.style.background = tint(c.name);
-    const art = h("div", "absolute inset-0 flex items-center justify-center p-[11%]");
+    const media = h("div", "relative aspect-[16/10] w-full overflow-hidden");
+    media.style.background = tint(c.name);
+    const art = h("div", "absolute inset-0 flex items-center justify-center p-[11%] transition duration-500 group-hover:scale-105");
     const showInitials = () =>
         art.replaceChildren(h("span", "font-display text-2xl font-bold text-brand-soft", initialsOf(c.name)));
     if (c.logo) {
@@ -307,6 +465,15 @@ function buildCard(c, view, inRow) {
     } else {
         showInitials();
     }
+    const shade = h("div", "pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25");
+
+    // Etiqueta superior: punto rojo en vivo + categoría
+    const tag = h(
+        "span",
+        "absolute left-2 top-2 flex max-w-[70%] items-center gap-1.5 rounded-md bg-black/65 px-2 py-0.5 text-[10px] font-extrabold text-white backdrop-blur-md"
+    );
+    tag.append(h("span", "live-dot size-1.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_6px_#ef4444]"));
+    if (c.category && !strip) tag.append(h("span", "truncate", c.category));
 
     const badge = h(
         "span",
@@ -316,10 +483,14 @@ function buildCard(c, view, inRow) {
     eq.setAttribute("aria-hidden", "true");
     eq.append(h("i"), h("i"), h("i"));
     badge.append(eq, h("span", null, "En vivo"));
-    tile.append(art, badge);
+    media.append(art, shade, tag, badge);
 
-    btn.append(tile, h("p", "mt-2 truncate text-[13px] font-semibold leading-tight", c.name));
-    if (!inRow && c.category) btn.append(h("p", "truncate text-xs text-muted", c.category));
+    const body = h("div", strip ? "px-2.5 py-2" : "px-3 py-2.5");
+    body.append(h("p", (strip ? "text-[13px]" : "text-sm") + " truncate font-bold leading-tight text-white", c.name));
+    if (!strip) body.append(h("p", "mt-0.5 truncate text-[11px] font-medium text-zinc-400", c.category || "Canal en vivo"));
+    tile.append(media, body);
+
+    btn.append(tile);
     btn.onclick = () => {
         if (view === "strip") stripNav = true; // cambio desde la tira: no la reordenamos
         play(c, 0);
@@ -346,10 +517,22 @@ function buildCard(c, view, inRow) {
     return wrap;
 }
 
-function buildSection(title, list, view) {
+function sectionHead(title, aside, extra = "") {
+    const head = h("div", "mb-3 flex items-center justify-between px-4 " + extra);
+    const t = h("h2", "flex items-center gap-1.5 font-display text-lg font-bold tracking-tight text-white", title);
+    t.insertAdjacentHTML(
+        "beforeend",
+        '<svg class="size-4 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
+    );
+    head.append(t);
+    if (aside) head.append(h("span", "text-[11px] font-semibold text-brand-soft", aside));
+    return head;
+}
+
+function buildSection(title, list, view, aside) {
     const sec = h("section", "min-w-0");
-    sec.append(h("h2", "px-4 pb-3 font-display text-[22px] font-bold tracking-tight", title));
-    const scroller = h("div", "no-scrollbar flex snap-x gap-3 overflow-x-auto px-4 pb-1 scroll-px-4");
+    sec.append(sectionHead(title, aside));
+    const scroller = h("div", "no-scrollbar flex snap-x gap-3.5 overflow-x-auto px-4 pb-2 scroll-px-4");
     list.forEach((c) => scroller.append(buildCard(c, view, true)));
     sec.append(scroller);
     return sec;
@@ -366,39 +549,124 @@ function buildGrid(container, list, view) {
     container.replaceChildren(frag);
 }
 
-// Carrusel destacado
+// Carrusel destacado: banners (banners.json) o, si no hay, los primeros canales
 let heroTimer = null;
+let heroSync = () => {};
 function buildHero(list) {
-    const box = h("div", "no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 scroll-px-4 lg:px-1");
-    list.forEach((c, i) => {
-        const card = h("button", "hero-card rise relative aspect-[16/9] w-[86%] max-w-[560px] shrink-0 snap-center overflow-hidden rounded-[28px] text-left active:scale-[.98] transition-transform");
-        card.style.background = tint(c.name);
-        card.style.setProperty("--i", i);
-        card.append(logoNode(c, "absolute left-1/2 top-[40%] size-24 -translate-x-1/2 -translate-y-1/2 !rounded-3xl sm:size-28"));
-        const info = h("div", "absolute inset-x-0 bottom-0 flex items-end gap-3 bg-gradient-to-t from-black/75 to-transparent p-4 pt-12");
-        const txt = h("div", "min-w-0 flex-1");
-        txt.append(
-            h("p", "text-[11px] font-bold uppercase tracking-wider text-brand-soft", "● En vivo"),
-            h("p", "truncate font-display text-xl font-bold", c.name),
-            h("p", "truncate text-sm text-zinc-300", c.category || "Canal")
-        );
-        const go = h("span", "grid size-11 shrink-0 place-items-center rounded-full bg-white text-black");
-        go.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-        info.append(txt, go);
-        card.append(info);
-        card.onclick = () => {
-            play(c, 0);
-            if (IS_TV) enterFs();
+    let idx = 0;
+    const box = h("div", "hero-card rise relative mx-4 h-[360px] overflow-hidden rounded-[26px] sm:h-[420px] lg:mx-1");
+    const bg = h("div", "absolute inset-0 transition-opacity duration-500");
+    const pic = h("img", "absolute inset-0 hidden h-full w-full object-cover");
+    pic.alt = "";
+    pic.referrerPolicy = "no-referrer";
+    const glow = h("div", "absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_32%,rgba(255,255,255,.14),transparent_70%)]");
+    const logoBox = h("div", "absolute left-1/2 top-[34%] -translate-x-1/2 -translate-y-1/2 transition-all duration-500");
+    const shade = h("div", "absolute inset-0 bg-gradient-to-t from-[#050608] via-[#050608]/45 to-black/10");
+
+    const live = h("div", "absolute left-4 top-4 flex items-center gap-2 rounded-full glass-light px-3 py-1");
+    const badgeTxt = h("span", "text-[11px] font-bold uppercase tracking-wider text-white");
+    live.append(h("span", "live-dot size-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"), badgeTxt);
+    const cat = h("div", "absolute right-4 top-4 max-w-[45%] truncate rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 text-xs font-extrabold tracking-tight text-white backdrop-blur-md");
+
+    const content = h("div", "absolute inset-x-0 bottom-0 flex flex-col items-center p-5 text-center");
+    const title = h("h2", "max-w-full truncate font-display text-2xl font-extrabold leading-tight tracking-tight text-white drop-shadow-md");
+    const sub = h("p", "mt-1.5 max-w-full truncate text-xs font-medium tracking-wide text-zinc-300");
+    const actions = h("div", "mt-4 flex w-full items-center justify-center gap-2.5");
+    const play_ = h(
+        "button",
+        "flex max-w-[220px] flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-ink-950 shadow-lg shadow-white/10 transition hover:bg-zinc-200 active:scale-95"
+    );
+    const favB = h("button", "grid size-11 place-items-center rounded-2xl glass-light text-white transition hover:bg-white/20 active:scale-95");
+    const dots = h("div", "mt-4 flex items-center justify-center gap-1.5");
+    actions.append(play_, favB);
+    content.append(title, sub, actions, dots);
+    box.append(bg, pic, glow, logoBox, shade, live, cat, content);
+
+    const cur = () => list[idx];
+    const renderFavBtn = () => {
+        if (!cur().c) return;
+        const on = state.favs.has(cur().c.id);
+        favB.innerHTML = starSVG(on, 20);
+        favB.setAttribute("aria-pressed", String(on));
+        favB.setAttribute("aria-label", on ? "Quitar de favoritos" : "Agregar a favoritos");
+    };
+    const paint = () => {
+        const s = cur();
+        bg.style.background = tint(s.name);
+        favB.classList.toggle("hidden", !s.c);
+        pic.onerror = () => {
+            pic.classList.add("hidden");
+            logoBox.classList.remove("hidden");
+            glow.classList.remove("hidden");
         };
-        box.append(card);
+        if (s.img) {
+            pic.style.objectPosition = s.position;
+            pic.src = s.img;
+            pic.classList.remove("hidden");
+            logoBox.classList.add("hidden");
+            glow.classList.add("hidden");
+        } else {
+            pic.classList.add("hidden");
+            logoBox.classList.remove("hidden");
+            glow.classList.remove("hidden");
+        }
+        logoBox.replaceChildren(logoNode(s.c || { name: s.name, logo: "" }, "size-28 !rounded-3xl sm:size-32"));
+        badgeTxt.textContent = s.badge;
+        cat.textContent = s.label;
+        cat.classList.toggle("hidden", !s.label);
+        title.textContent = s.title;
+        title.classList.toggle("hidden", !s.title);
+        sub.textContent = s.subtitle;
+        sub.classList.toggle("hidden", !s.subtitle);
+        play_.innerHTML =
+            '<svg class="size-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14z"/></svg>';
+        play_.append(document.createTextNode(s.button));
+        dots.replaceChildren(
+            ...list.map((_, i) => {
+                const d = h("button", "h-1.5 rounded-full transition-all duration-300 " + (i === idx ? "w-6 bg-white" : "w-1.5 bg-white/35"));
+                d.setAttribute("aria-label", `Destacado ${i + 1}`);
+                d.onclick = () => go(i);
+                return d;
+            })
+        );
+        renderFavBtn();
+    };
+    const go = (i) => {
+        idx = (i + list.length) % list.length;
+        bg.style.opacity = "0.4";
+        setTimeout(() => {
+            paint();
+            bg.style.opacity = "1";
+        }, 120);
+        restart();
+    };
+    const restart = () => {
+        clearInterval(heroTimer);
+        if (!IS_TV && list.length > 1)
+            heroTimer = setInterval(() => {
+                if (!box.isConnected) return clearInterval(heroTimer);
+                go(idx + 1);
+            }, 6500);
+    };
+
+    play_.onclick = () => {
+        openBanner(cur());
+    };
+    favB.onclick = () => cur().c && toggleFav(cur().c);
+    heroSync = () => box.isConnected && renderFavBtn();
+
+    // Deslizar para cambiar
+    let x0 = null;
+    box.addEventListener("touchstart", (e) => (x0 = e.touches[0].clientX), { passive: true });
+    box.addEventListener("touchend", (e) => {
+        if (x0 == null) return;
+        const dx = e.changedTouches[0].clientX - x0;
+        x0 = null;
+        if (Math.abs(dx) > 40) go(idx + (dx < 0 ? 1 : -1));
     });
-    clearInterval(heroTimer);
-    if (!IS_TV && list.length > 1)
-        heroTimer = setInterval(() => {
-            if (!box.isConnected) return clearInterval(heroTimer);
-            const end = box.scrollLeft + box.clientWidth >= box.scrollWidth - 4;
-            box.scrollTo({ left: end ? 0 : box.scrollLeft + box.firstChild.offsetWidth + 12, behavior: "smooth" });
-        }, 5000);
+
+    paint();
+    restart();
     return box;
 }
 
@@ -409,24 +677,24 @@ function renderHome() {
         showMessage(el.home, "No hay canales disponibles por ahora.");
         return;
     }
-    renderChips(el.homeChips, "homeCat", renderHome);
     const all = state.homeCat === "all";
     const hr = new Date().getHours();
     $("home-greet").textContent = hr < 6 || hr >= 20 ? "Buenas noches" : hr < 13 ? "Buen día" : "Buenas tardes";
     $("home-date").textContent = new Date().toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
     const frag = document.createDocumentFragment();
     if (all) {
-        frag.append(buildHero(state.channels.slice(0, 6)));
+        const slides = bannerSlides();
+        frag.append(buildHero(slides.length ? slides : state.channels.slice(0, 6).map(channelSlide)));
         const recents = state.recents.map((id) => byId.get(id)).filter(Boolean);
-        if (recents.length) frag.append(buildSection("Seguir viendo", recents, "home"));
+        if (recents.length) frag.append(buildSection("Seguir viendo", recents, "home", "Reciente"));
         const favs = state.channels.filter((c) => state.favs.has(c.id));
-        if (favs.length) frag.append(buildSection("Tus favoritos", favs, "home"));
+        if (favs.length) frag.append(buildSection("Tus favoritos", favs, "home", "★ Guardados"));
     }
     const list = state.channels.filter((c) => all || c.category === state.homeCat);
     const grid = h("div", "grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 md:grid-cols-4 lg:px-1");
     buildGrid(grid, list, "home");
     const sec = h("section", "min-w-0");
-    sec.append(h("h2", "px-4 pb-3 font-display text-[22px] font-bold tracking-tight lg:px-1", all ? "Todos los canales" : state.homeCat), grid);
+    sec.append(sectionHead(all ? "Canales en vivo" : state.homeCat, `${list.length} · 24/7 HD`, "lg:px-1"), grid);
     frag.append(sec);
     el.home.replaceChildren(frag);
 }
@@ -443,10 +711,10 @@ function renderChips(box = el.chips, key = "cat", after = renderSearch) {
             const on = state[key] === d.id;
             const b = h(
                 "button",
-                "h-9 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors active:scale-95 sm:h-10 sm:text-sm " +
+                "h-8 shrink-0 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors active:scale-95 sm:h-9 sm:text-[13px] " +
                     (on
-                        ? "bg-brand text-white shadow-[0_8px_22px_-10px_rgba(47,107,255,.95)]"
-                        : "bg-white/10 text-zinc-300"),
+                        ? "bg-white text-ink-950 shadow-sm"
+                        : "bg-white/[0.06] text-zinc-300 hover:bg-white/10"),
                 d.label
             );
             b.setAttribute("aria-pressed", String(on));
@@ -660,7 +928,7 @@ function renderMovieChips() {
             const b = h(
                 "button",
                 "h-9 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors active:scale-95 " +
-                    (on ? "bg-brand text-white shadow-[0_8px_22px_-10px_rgba(47,107,255,.95)]" : "bg-white/10 text-zinc-300"),
+                    (on ? "bg-white text-ink-950 shadow-sm" : "bg-white/[0.06] text-zinc-300 hover:bg-white/10"),
                 d.label
             );
             b.setAttribute("aria-pressed", String(on));
@@ -843,7 +1111,7 @@ function buildServerChips(servers, active, onPick) {
         const b = h(
             "button",
             "h-10 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors active:scale-95 " +
-                (on ? "bg-brand text-white shadow-[0_8px_22px_-10px_rgba(47,107,255,.95)]" : "bg-white/10 text-zinc-300"),
+                (on ? "bg-white text-ink-950 shadow-sm" : "bg-white/[0.06] text-zinc-300 hover:bg-white/10"),
             sv.label
         );
         b.setAttribute("aria-pressed", String(on));
@@ -1119,7 +1387,7 @@ function renderSerieChips() {
             const b = h(
                 "button",
                 "h-9 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors active:scale-95 " +
-                    (on ? "bg-brand text-white shadow-[0_8px_22px_-10px_rgba(47,107,255,.95)]" : "bg-white/10 text-zinc-300"),
+                    (on ? "bg-white text-ink-950 shadow-sm" : "bg-white/[0.06] text-zinc-300 hover:bg-white/10"),
                 d.label
             );
             b.setAttribute("aria-pressed", String(on));
@@ -1271,7 +1539,7 @@ function renderSeasons() {
             const b = h(
                 "button",
                 "h-10 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors active:scale-95 " +
-                    (on ? "bg-brand text-white shadow-[0_8px_22px_-10px_rgba(47,107,255,.95)]" : "bg-white/10 text-zinc-300"),
+                    (on ? "bg-white text-ink-950 shadow-sm" : "bg-white/[0.06] text-zinc-300 hover:bg-white/10"),
                 `Temporada ${t.n}`
             );
             b.setAttribute("aria-pressed", String(on));
@@ -1393,6 +1661,7 @@ function setNavActive(k) {
 
 function setTab(tab) {
     closeSearch();
+    closeBar(false);
     closeMovie(); // si había una película abierta, se corta
     closeSerie(); // y lo mismo con una serie
     state.tab = tab;
@@ -1473,21 +1742,48 @@ function closeSearch() {
     el.clear.classList.remove("grid");
     el.search.blur();
     setNavActive(state.tab);
+    el.bar.classList.add("hidden"); // el buscador vuelve a esconderse: queda solo la lupa
+    setStickyVars();
+}
+
+// Lupa del header: muestra el buscador (y en canales abre el panel con categorías)
+function startSearch() {
+    el.bar.classList.remove("hidden");
+    el.searchClose.classList.remove("hidden");
+    el.searchClose.classList.add("flex");
+    setStickyVars();
+    if (inCatalog()) {
+        closeMovie();
+        closeSerie();
+    } else openSearch();
+    el.search.focus();
+}
+
+// Cierra el buscador, también en Películas/Series (donde no hay panel)
+function closeBar(rerender = true) {
+    if (state.searchOpen) return closeSearch();
+    if (el.bar.classList.contains("hidden")) return;
+    el.bar.classList.add("hidden");
+    el.searchClose.classList.add("hidden");
+    el.searchClose.classList.remove("flex");
+    const had = state.movieQuery || state.serieQuery;
+    el.search.value = "";
+    state.query = state.movieQuery = state.serieQuery = "";
+    el.clear.classList.add("hidden");
+    el.clear.classList.remove("grid");
+    el.search.blur();
+    setStickyVars();
+    if (rerender && had) {
+        if (state.tab === "movies") renderMovies();
+        else if (state.tab === "series") renderSeries();
+    }
 }
 
 Object.entries(el.navs).forEach(
     ([k, b]) =>
         (b.onclick = () => {
-            if (k === "search") {
-                if (inCatalog()) {
-                    closeMovie();
-                    closeSerie();
-                    el.search.focus(); // en Películas/Series el buscador filtra la grilla
-                } else {
-                    openSearch();
-                    el.search.focus();
-                }
-            } else setTab(k);
+            if (k === "search") startSearch();
+            else setTab(k);
         })
 );
 
@@ -1506,6 +1802,7 @@ function toggleFav(c) {
         });
     if (state.tab === "favs") renderFavs();
     renderInfo();
+    heroSync();
 }
 
 el.btnFav.onclick = () => state.current && toggleFav(state.current);
@@ -1518,10 +1815,13 @@ function renderInfo() {
 
     el.infoLogo.replaceChildren(logoNode(c, "size-11 sm:size-12"));
     el.infoName.textContent = c.name;
+    $("frame-logo").replaceChildren(logoNode(c, "size-9"));
+    $("frame-title").textContent = c.name;
+    $("frame-sub").textContent = c.category || "Señal en vivo";
 
-    const dot = h("span", "size-2 shrink-0 rounded-full bg-brand animate-pulse");
-    const live = h("span", "font-semibold text-brand-soft", "En vivo");
-    el.infoSub.replaceChildren(dot, live);
+    const liveTag = h("span", "flex shrink-0 items-center gap-1.5 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-400");
+    liveTag.append(h("span", "live-dot size-1.5 rounded-full bg-red-500"), document.createTextNode("En vivo"));
+    el.infoSub.replaceChildren(liveTag);
     if (c.category) el.infoSub.append(h("span", "truncate", c.category));
 
     const fav = state.favs.has(c.id);
@@ -1531,8 +1831,12 @@ function renderInfo() {
     el.btnFav.setAttribute("aria-pressed", String(fav));
     el.btnFav.setAttribute("aria-label", fav ? "Quitar de favoritos" : "Agregar a favoritos");
 
-    // Selector de opciones (solo si el canal tiene más de una señal)
+    // Selector de señales (solo si el canal tiene más de una)
+    const label = $("options-label");
     if (c.options.length > 1) {
+        label.textContent = `Señales disponibles · ${c.options.length}`;
+        label.classList.remove("hidden");
+        label.classList.add("flex");
         el.options.classList.remove("hidden");
         el.options.classList.add("flex");
         el.options.replaceChildren(
@@ -1540,18 +1844,24 @@ function renderInfo() {
                 const on = i === state.optionIndex;
                 const b = h(
                     "button",
-                    "h-10 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors active:scale-95 " +
-                        (on
-                            ? "bg-brand text-white shadow-[0_8px_22px_-10px_rgba(47,107,255,.95)]"
-                            : "bg-white/10 text-zinc-300"),
-                    o.label
+                    "flex h-11 min-w-[6rem] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition-colors active:scale-95 " +
+                        (on ? "bg-white text-ink-950 shadow-sm" : "text-zinc-300 hover:bg-white/10 hover:text-white")
                 );
+                if (on) {
+                    const eq = h("span", "eq");
+                    eq.setAttribute("aria-hidden", "true");
+                    eq.append(h("i"), h("i"), h("i"));
+                    b.append(eq);
+                }
+                b.append(h("span", null, o.label));
                 b.setAttribute("aria-pressed", String(on));
                 b.onclick = () => play(c, i);
                 return b;
             })
         );
     } else {
+        label.classList.add("hidden");
+        label.classList.remove("flex");
         el.options.classList.add("hidden");
         el.options.classList.remove("flex");
     }
@@ -1559,7 +1869,7 @@ function renderInfo() {
 
 // ---------- Estado del reproductor ----------
 function setStatus(status, message) {
-    el.ovIdle.classList.toggle("hidden", status !== "idle");
+    el.ovIdle.classList.add("hidden");
     el.ovLoading.classList.toggle("hidden", status !== "loading");
     el.ovLoading.classList.toggle("flex", status === "loading");
     el.ovError.classList.toggle("hidden", status !== "error");
@@ -1570,7 +1880,10 @@ function setStatus(status, message) {
     // Nunca usamos los controles nativos: mostramos los propios solo cuando ya reproduce
     el.video.controls = false;
     if (state.mode === "video" && state.ready) showControls();
-    else ctl.bar.classList.add(...HIDE);
+    else {
+        ctl.bar.classList.add(...HIDE);
+        topBar.classList.add("opacity-0");
+    }
     // Primera carga: fondo opaco. Si se corta y rebufferea: translúcido.
     el.ovLoading.classList.toggle("bg-black", !state.ready);
     el.ovLoading.classList.toggle("bg-black/55", state.ready);
@@ -1660,10 +1973,31 @@ const isHls = (u) => /\.m3u8(\?|#|$)/i.test(u);
 const isDash = (u) => /\.mpd(\?|#|$)/i.test(u);
 const isFile = (u) => /\.(mp4|webm|ogg)(\?|#|$)/i.test(u);
 
+// ---------- Pantalla de reproducción ----------
+let watchOpener = null;
+function openWatch() {
+    if (state.watch) return;
+    state.watch = true;
+    watchOpener = document.activeElement;
+    el.watch.classList.remove("hidden");
+    el.watch.scrollTop = 0;
+    document.body.classList.add("overflow-hidden");
+    if (document.documentElement.classList.contains("dpad")) el.watchBack.focus({ preventScroll: true });
+}
+function closeWatch() {
+    if (!state.watch) return;
+    state.watch = false;
+    el.watch.classList.add("hidden");
+    document.body.classList.remove("overflow-hidden");
+    if (watchOpener && watchOpener.isConnected && document.documentElement.classList.contains("dpad")) {
+        watchOpener.focus({ preventScroll: true });
+    }
+    watchOpener = null;
+}
+
 function play(channel, optionIndex = 0) {
     closeSearch();
-    miniOff = false;
-    setMini(playerOut); // si el reproductor está fuera de pantalla, el canal nuevo suena en el mini
+    openWatch();
     state.current = channel;
     state.optionIndex = optionIndex;
 
@@ -2100,6 +2434,7 @@ const ICONS = {
 function showControls() {
     if (state.mode !== "video" || !state.ready) return;
     ctl.bar.classList.remove(...HIDE);
+    topBar.classList.remove("opacity-0");
     clearTimeout(hideTimer);
     if (!el.video.paused) hideTimer = setTimeout(hideControls, 3000);
 }
@@ -2107,6 +2442,7 @@ function showControls() {
 function hideControls() {
     if (el.video.paused) return;
     ctl.bar.classList.add(...HIDE);
+    topBar.classList.add("opacity-0");
 }
 
 const fmtTime = (s) => {
@@ -2268,7 +2604,8 @@ el.clear.onclick = () => {
     el.search.focus();
 };
 
-el.searchClose.onclick = closeSearch;
+el.searchClose.onclick = () => closeBar();
+$("btn-lupa").onclick = () => (el.bar.classList.contains("hidden") ? startSearch() : closeBar());
 
 el.search.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -2276,7 +2613,7 @@ el.search.addEventListener("keydown", (e) => {
         else if (!state.searchOpen) openSearch();
         else el.search.blur(); // cierra el teclado, deja los resultados a la vista
     }
-    if (e.key === "Escape") closeSearch();
+    if (e.key === "Escape") closeBar();
 });
 
 // Reacomoda el panel cuando aparece/desaparece el teclado o cambia la orientación
@@ -2312,7 +2649,8 @@ function enterFs() {
 function handleBack() {
     const d = document;
     if (inFs()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
-    else if (state.searchOpen) closeSearch();
+    else if (state.watch) stopPlayback();
+    else if (state.searchOpen || !el.bar.classList.contains("hidden")) closeBar();
     else if (state.movie) closeMovie();
     else if (state.serie) closeSerie();
     else if (state.tab !== "home") setTab("home");
@@ -2327,6 +2665,7 @@ function focusables() {
     const sel = 'button:not([disabled]):not([tabindex="-1"]), input, [tabindex="0"]';
     return [...document.querySelectorAll(sel)].filter((n) => {
         if (n.closest("#controls")) return false;
+        if (state.watch && !n.closest("#watch")) return false;
         if (state.searchOpen && !n.closest("#search-bar, #search-panel")) return false;
         const r = n.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && n.getClientRects().length;
@@ -2448,7 +2787,7 @@ function syncMini() {
 }
 
 function setMini(on) {
-    on = !!(on && state.current && !miniOff && !inFs() && !IS_TV);
+    on = false; // el reproductor ahora vive en su propia pantalla: no hay mini flotante
     if (on === mini) return;
     mini = on;
     if (on) el.player.style.height = el.frame.offsetHeight + "px"; // conserva el lugar en la página
@@ -2459,6 +2798,7 @@ function setMini(on) {
 
 function observePlayer() {
     if (po) po.disconnect();
+    return; // sin mini reproductor no hace falta observar el scroll
     if (!("IntersectionObserver" in window) || IS_TV) return;
     const stk = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--stk")) || 0;
     po = new IntersectionObserver(
@@ -2479,7 +2819,7 @@ function stopPlayback() {
     el.info.classList.add("hidden");
     el.strip.classList.add("hidden");
     refreshActive();
-    setMini(false);
+    closeWatch();
 }
 
 $("mini-expand").onclick = () => {
@@ -2488,6 +2828,7 @@ $("mini-expand").onclick = () => {
 };
 miniPlay.onclick = () => ctl.play.click();
 $("mini-close").onclick = stopPlayback;
+el.watchBack.onclick = stopPlayback;
 el.video.addEventListener("play", syncMini);
 el.video.addEventListener("pause", syncMini);
 const fsMini = () => setMini(inFs() ? false : playerOut);
