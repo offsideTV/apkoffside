@@ -2209,10 +2209,20 @@ function reproducirCanalNativo(option) {
         return;
     }
 
+    // Diseño del reproductor nativo: logo + nombre + "En vivo", con el azul de la app.
+    // Los colores van en formato Android #AARRGGBB (los dos primeros dígitos son la opacidad).
+    const canal = state.current || {};
+    const ACENTO = "#ff7aa2ff";
+    // Android no decodifica SVG, así que esos logos no se mandan
+    const logo = /^https?:\/\//i.test(canal.logo || "") && !/\.svg(\?|#|$)/i.test(canal.logo) ? canal.logo : "";
+
     // Parámetros que entiende el plugin cordova-plugin-exoplayer (versión parcheada)
     let options = {
         url: option.url,
         autoPlay: true,
+        aspectRatio: "FIT_SCREEN",
+        showBuffering: true, // indicador de carga cuando se corta la señal
+        hideTimeout: 4000, // los controles se ocultan solos a los 4 segundos
         userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         // Cabeceras de red que descubriste en la ingeniería inversa
         headers: {
@@ -2221,15 +2231,24 @@ function reproducirCanalNativo(option) {
         },
         // Sin este objeto el plugin no muestra los controles (pausa, adelantar, etc.)
         controller: {
-            streamTitle: (state.current && state.current.name) || "",
+            streamTitle: canal.name || "",
+            // Segunda línea, debajo del nombre (reemplaza a la barra de progreso)
+            streamDescription: ["● EN VIVO", canal.category].filter(Boolean).join("  ·  "),
             hideProgress: true, // es TV en vivo: ocultamos la barra de progreso
-            controlIcons: {},   // vacío = botones por defecto de ExoPlayer
+            // Solo play/pausa: en vivo no tiene sentido adelantar ni retroceder (null = quitar botón)
+            controlIcons: {
+                exo_rew: null,
+                exo_ffwd: null,
+                exo_prev: null,
+                exo_next: null
+            },
             // El plugin revienta (Color.parseColor("")) si faltan estos colores, así que los pasamos siempre
             textColor: "#ffffffff",
-            buttonsColor: "#ffffffff",
-            bufferingColor: "#ffffffff"
+            buttonsColor: ACENTO,
+            bufferingColor: ACENTO
         }
     };
+    if (logo) options.controller.streamImage = logo;
 
     // Si el canal tiene DRM ClearKey, armamos la licencia local que ExoPlayer necesita
     if (option.keyId && option.key) {
