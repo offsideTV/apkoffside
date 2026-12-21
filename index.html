@@ -1,11 +1,10 @@
 <!DOCTYPE html>
-<html lang="es" class="bg-black">
+<html lang="es" class="bg-[#050608]">
 <head>
     <meta charset="UTF-8">
-    <!-- Permite videos y conexiones externas -->
     <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; media-src * data: blob:; connect-src *; img-src * data: blob:;">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#000000">
+    <meta name="theme-color" content="#050608">
     <meta name="color-scheme" content="dark">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,369 +15,356 @@
     <!-- Fuentes -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <!-- Tailwind -->
+    <!-- Tailwind + Shaka + Hls.js -->
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-<script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.2/dist/shaka-player.compiled.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.2/dist/shaka-player.compiled.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
     <script>
         tailwind.config = {
             theme: {
                 extend: {
                     colors: {
-                        ink: { 900: '#000000', 800: '#1c1c1e', 700: '#2c2c2e' },
-                        brand: { DEFAULT: '#0a84ff', soft: '#64a8ff' },
-                        muted: '#8e8e93'
+                        ink: { 950: '#050608', 900: '#0b0d12', 800: '#13161f', 700: '#1e2230' },
+                        brand: { DEFAULT: '#0a84ff', soft: '#5cb8ff' },
+                        muted: '#8e95a5'
                     },
                     fontFamily: {
-                        sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Manrope', 'system-ui', 'sans-serif'],
-                        display: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'Sora', 'system-ui', 'sans-serif']
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+                        display: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif']
                     }
                 }
             }
         };
     </script>
 
-    <!-- Hls.js -->
-    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-
     <style>
         html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-        body { overflow-x: hidden; }
+        body { overflow-x: hidden; background: #050608; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; letter-spacing: -.01em; overscroll-behavior-y: none; }
         button, input { touch-action: manipulation; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Manrope, system-ui, sans-serif; letter-spacing: -.01em; overscroll-behavior-y: none; }
-        :focus-visible { outline: 2px solid #8fb0ff; outline-offset: 2px; }
-
-        /* Que el foco no quede tapado por las barras fijas */
+        :focus-visible { outline: 2px solid #5cb8ff; outline-offset: 2px; }
         button, input, [tabindex] { scroll-margin-top: calc(var(--stk, 0px) + 1rem); scroll-margin-bottom: 7rem; }
 
         /* ---- Modo control remoto (flechas) ---- */
         .dpad button:focus, .dpad input:focus, .dpad [tabindex]:focus { outline: 4px solid #fff !important; outline-offset: 3px; border-radius: 1rem; }
         .dpad button:focus { transform: scale(1.04); }
 
-        /* ---- Modo TV: textos grandes, categorías a la izquierda, grilla a la derecha ---- */
+        /* ---- Modo TV ---- */
         .tv { font-size: 20px; }
-        .tv body { padding-inline: 2.5vw; }          /* margen de seguridad (overscan) */
+        .tv body { padding-inline: 2.5vw; }
         .tv main { max-width: none; }
         .tv #player { position: static; max-width: min(100%, 60rem); margin-inline: auto; }
-        .tv #view-home:not(.hidden) { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1.5rem; }
-        .tv #home-chips { flex-direction: column; overflow: visible auto; position: sticky; top: calc(var(--stk, 0px) + .75rem); align-self: start; max-height: calc(100vh - var(--stk, 0px) - 8rem); padding: .5rem; }
-        .tv #home-chips button { width: 100%; height: 3.25rem; text-align: left; font-size: 1rem; }
-        .tv #home-rows { min-width: 0; }
         .tv .fav-star { display: none; }
+        .tv #home-title { display: none; }
+
+        /* Glassmorphism */
+        .glass { background: rgba(11, 13, 18, 0.72); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
+
+        .glass-light { background: rgba(255, 255, 255, .12); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, .18); }
+        @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.85); } }
+        .live-dot { animation: pulseDot 1.6s infinite ease-in-out; }
 
         /* Entrada escalonada de tarjetas */
-        @keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.97); } to { opacity: 1; transform: none; } }
-        .rise { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 40ms); }
+        @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+        .rise { animation: rise .5s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 35ms); }
 
-        /* Pantalla de inicio animada */
-        #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #000; pointer-events: none; animation: splashOut .5s ease .9s forwards; }
-        #splash img { width: 88px; height: 88px; border-radius: 22px; animation: pop .8s cubic-bezier(.2,.9,.3,1.2) both; box-shadow: 0 20px 60px -10px rgba(10,132,255,.6); }
+        /* Splash */
+        #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #050608; pointer-events: none; animation: splashOut .45s ease .85s forwards; }
+        #splash img { width: 84px; height: 84px; border-radius: 22px; background: #fff; padding: 8px; object-fit: contain; animation: pop .75s cubic-bezier(.2,.9,.3,1.2) both; box-shadow: 0 20px 60px -10px rgba(255,255,255,.25); }
         @keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
         @keyframes splashOut { to { opacity: 0; visibility: hidden; } }
 
-        .hero-card { box-shadow: 0 20px 50px -24px rgba(0,0,0,.9), inset 0 0 0 1px rgba(255,255,255,.1); }
-        .tv #home-title { display: none; }
+        .hero-card { box-shadow: 0 24px 60px -24px rgba(0,0,0,.95), inset 0 0 0 1px rgba(255,255,255,.12); }
 
         /* Mini reproductor flotante */
         #frame.mini { position: fixed; z-index: 44; left: auto; right: 12px; bottom: calc(6.1rem + env(safe-area-inset-bottom)); width: min(58vw, 260px); border-radius: 18px; animation: miniIn .35s cubic-bezier(.2,.9,.3,1.2) both;
             box-shadow: 0 18px 50px -10px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.18); }
-        #frame.mini #controls { display: none; }
+        #frame.mini #controls, #frame.mini #frame-top { display: none; }
         .mini-ui { display: none; }
         #frame.mini .mini-ui { display: block; }
         @keyframes miniIn { from { opacity: 0; transform: translateY(24px) scale(.9); } to { opacity: 1; transform: none; } }
 
-        /* Header que se compacta al scrollear (como la barra de iOS) */
+        /* Header compacto al scrollear */
         #app-header { transition: background-color .3s ease, box-shadow .3s ease; }
-        #app-header.scrolled { background: rgba(0,0,0,.82); box-shadow: 0 1px 0 rgba(255,255,255,.1), 0 10px 30px -18px rgba(0,0,0,.9); }
-        #brand-row { transition: padding .3s ease; }
-        #brand-logo { transition: width .3s ease, height .3s ease; }
-        #brand-name { transition: font-size .3s ease; }
+        #app-header.scrolled { background: rgba(5, 6, 8, .88); box-shadow: 0 1px 0 rgba(255,255,255,.08), 0 12px 32px -18px rgba(0,0,0,.95); }
+        #brand-row, #brand-logo, #brand-name { transition: all .3s ease; }
         #app-header.scrolled #brand-row { padding-top: .35rem; padding-bottom: .35rem; }
         #app-header.scrolled #brand-logo { width: 1.75rem; height: 1.75rem; }
         #app-header.scrolled #brand-name { font-size: 1.1rem; }
 
         .no-scrollbar { scrollbar-width: none; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
-
         .thin-scroll { scrollbar-width: thin; scrollbar-color: #1d3a85 transparent; }
         .thin-scroll::-webkit-scrollbar { width: 6px; }
         .thin-scroll::-webkit-scrollbar-thumb { background: #1d3a85; border-radius: 999px; }
 
-        /* Ocultamos el spinner y los controles nativos: usamos los propios */
-        video::-webkit-media-controls-loading-panel { display: none !important; }
-        video::-internal-media-controls-loading-panel { display: none !important; }
         video { background: #000; }
         video::-webkit-media-controls,
         video::-webkit-media-controls-enclosure,
         video::-webkit-media-controls-panel,
         video::-webkit-media-controls-start-playback-button { display: none !important; -webkit-appearance: none; }
 
-        /* Barra de progreso propia */
         #seek { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; cursor: pointer; }
-        #seek::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, #2f6bff var(--p, 0%), rgba(255,255,255,.22) var(--p, 0%)); }
-        #seek::-moz-range-track { height: 4px; border-radius: 999px; background: rgba(255,255,255,.22); }
-        #seek::-moz-range-progress { height: 4px; border-radius: 999px; background: #2f6bff; }
-        #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(47,107,255,.45); }
-        #seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(47,107,255,.45); }
+        #seek::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, #0a84ff var(--p, 0%), rgba(255,255,255,.22) var(--p, 0%)); }
+        #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(10,132,255,.45); }
 
-        #frame:fullscreen { border-radius: 0; box-shadow: none; }
-        #frame:-webkit-full-screen { border-radius: 0; box-shadow: none; }
-
-        /* Resplandor azul mientras se reproduce */
         #frame { transition: box-shadow .4s ease; }
-        #frame.is-live {
-            box-shadow: 0 0 0 1px rgba(143, 176, 255, .28), 0 24px 90px -24px rgba(47, 107, 255, .6);
-        }
+        #frame.is-live { box-shadow: 0 0 0 1px rgba(92, 184, 255, .3), 0 24px 90px -24px rgba(10, 132, 255, .6); }
+        #frame:fullscreen, #frame:-webkit-full-screen { border-radius: 0; box-shadow: none; }
 
-        /* Pantalla de inicio: cancha vista desde arriba */
-        .idle-pitch {
-            background:
-                radial-gradient(55% 75% at 50% 50%, rgba(47, 107, 255, .22), transparent 72%),
-                #000;
-        }
+        .idle-pitch { background: radial-gradient(60% 80% at 50% 50%, rgba(10, 132, 255, .2), transparent 72%), #07090e; }
 
-        /* Indicador de canal en reproducción */
         .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
-        .eq i { width: 3px; background: #8fb0ff; border-radius: 2px; animation: eq 1s ease-in-out infinite; transform-origin: bottom; }
+        .eq i { width: 3px; background: #5cb8ff; border-radius: 2px; animation: eq 1s ease-in-out infinite; transform-origin: bottom; }
         .eq i:nth-child(1) { height: 60%; animation-delay: -.4s; }
         .eq i:nth-child(2) { height: 100%; animation-delay: -.1s; }
         .eq i:nth-child(3) { height: 45%; animation-delay: -.7s; }
         @keyframes eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 
-        /* Barra inferior */
-        .nav-btn { color: #8793ab; }
+        .nav-btn { color: #8e95a5; }
         .nav-btn[aria-current="page"] { color: #fff; }
-        .nav-btn[aria-current="page"] .pill { background: rgba(47, 107, 255, .28); color: #8fb0ff; }
-        .nav-btn[aria-current="page"] svg { fill: currentColor; fill-opacity: .18; }
+        .nav-btn[aria-current="page"] .pill { background: rgba(10, 132, 255, .24); color: #5cb8ff; }
 
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after { animation: none !important; transition: none !important; }
-        }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
     </style>
 </head>
 
-<body class="min-h-dvh bg-black text-zinc-100 antialiased">
+<body class="min-h-dvh bg-[#050608] text-zinc-100 antialiased">
 
     <div id="splash" aria-hidden="true"><img src="logotvoriginal-.png" alt="" onerror="this.onerror=null;this.src='https://offsidetv.netlify.app/logotvoriginal-.png'"></div>
 
-    <!-- Encabezado fijo: marca + buscador en una sola barra de vidrio -->
-    <header id="app-header" class="sticky top-0 z-50 bg-black/60 pt-[env(safe-area-inset-top)] backdrop-blur-2xl">
+    <!-- Glow ambiental superior -->
+    <div class="pointer-events-none fixed inset-x-0 top-0 h-80 bg-gradient-to-b from-[#0a84ff]/14 via-violet-600/5 to-transparent blur-3xl"></div>
+
+    <!-- Header -->
+    <header id="app-header" class="sticky top-0 z-50 glass border-b border-white/5 pt-[env(safe-area-inset-top)]">
         <div id="brand-row" class="mx-auto flex max-w-[1500px] items-center justify-between px-4 pb-2 pt-2.5 lg:px-6">
             <div class="flex items-center gap-2.5">
                 <img id="brand-logo" src="logotvoriginal-.png" alt="" width="36" height="36"
                      onerror="this.onerror=null;this.src='https://offsidetv.netlify.app/logotvoriginal-.png'"
-                     class="size-9 rounded-[11px] bg-ink-800 object-contain shadow-[0_0_22px_-4px_rgba(10,132,255,.6)] ring-1 ring-white/15">
-                <span id="brand-name" class="font-display text-[22px] font-extrabold leading-none tracking-tight">Offside<span class="bg-gradient-to-r from-brand to-[#64d2ff] bg-clip-text text-transparent">TV</span></span>
+                     class="size-9 rounded-xl bg-white object-contain p-1 shadow-lg shadow-black/40 ring-1 ring-white/20">
+                <span id="brand-name" class="font-display text-[22px] font-extrabold leading-none tracking-tight">Offside<span class="bg-gradient-to-r from-[#ff2d3d] to-[#ff5a4d] bg-clip-text text-transparent">TV</span></span>
             </div>
-            <span class="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10">
-                <span class="size-1.5 rounded-full bg-[#30d158] shadow-[0_0_8px_#30d158] animate-pulse" aria-hidden="true"></span>
+            <div class="flex items-center gap-2">
+            <button id="btn-lupa" type="button" class="flex size-9 items-center justify-center rounded-full bg-white/5 text-zinc-300 ring-1 ring-white/10 transition hover:bg-white/10 hover:text-white active:scale-95" aria-label="Buscar">
+                <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </button>
+            <span class="flex items-center gap-1.5 rounded-full bg-white/5 px-3 py-1.5 ring-1 ring-white/10">
+                <span class="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] animate-pulse" aria-hidden="true"></span>
                 <span id="count" class="text-xs font-semibold text-zinc-200" aria-live="polite">Cargando…</span>
             </span>
+            </div>
         </div>
-    <!-- Barra de búsqueda: separada del header, acompaña al scroll -->
-    <div id="search-bar">
-        <div class="mx-auto flex max-w-[1500px] items-center gap-3 px-4 pb-2.5 pt-0.5 lg:px-6">
-            <label class="relative block min-w-0 flex-1">
-                <span class="sr-only">Buscar canal</span>
-                <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input id="search" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="Buscar canales"
-                       class="h-10 w-full rounded-xl bg-white/10 pl-10 pr-10 text-base text-zinc-100 placeholder:text-muted outline-none ring-1 ring-white/5 focus:ring-2 focus:ring-brand [&::-webkit-search-cancel-button]:hidden">
-                <button id="search-clear" type="button" class="absolute right-0.5 top-1/2 hidden size-10 -translate-y-1/2 place-items-center rounded-full text-muted" aria-label="Borrar búsqueda">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-                </button>
-            </label>
-            <button id="search-close" type="button" class="hidden h-11 shrink-0 items-center px-1 text-sm font-semibold text-brand-soft active:scale-95">Cerrar</button>
-        </div>
-    </div>
 
+        <div id="search-bar" class="hidden">
+            <div class="mx-auto flex max-w-[1500px] items-center gap-3 px-4 pb-2.5 pt-0.5 lg:px-6">
+                <label class="relative block min-w-0 flex-1">
+                    <span class="sr-only">Buscar canal</span>
+                    <svg class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input id="search" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="Buscar canales, pelis o series..."
+                           class="h-10 w-full rounded-xl bg-ink-800/90 pl-10 pr-10 text-sm text-white placeholder:text-muted outline-none ring-1 ring-white/10 focus:ring-2 focus:ring-brand/60 [&::-webkit-search-cancel-button]:hidden">
+                    <button id="search-clear" type="button" class="absolute right-0.5 top-1/2 hidden size-10 -translate-y-1/2 place-items-center rounded-full text-muted" aria-label="Borrar búsqueda">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                    </button>
+                </label>
+                <button id="search-close" type="button" class="hidden h-10 shrink-0 items-center px-1 text-sm font-semibold text-brand-soft active:scale-95">Cerrar</button>
+            </div>
+        </div>
     </header>
 
-    <!-- Resultados de búsqueda: panel aparte que queda por encima del teclado -->
-    <div id="search-panel" class="fixed inset-x-0 bottom-0 z-[45] hidden flex-col bg-black" role="region" aria-label="Resultados de búsqueda">
+    <!-- Panel de búsqueda -->
+    <div id="search-panel" class="fixed inset-x-0 bottom-0 z-[45] hidden flex-col bg-[#050608]/95 backdrop-blur-xl" role="region" aria-label="Resultados de búsqueda">
         <div class="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col lg:px-6">
-            <div id="chips" class="no-scrollbar flex shrink-0 gap-2 overflow-x-auto px-4 pb-3 pt-1 lg:px-1" role="group" aria-label="Filtrar canales"></div>
+            <div id="chips" class="no-scrollbar flex shrink-0 gap-2 overflow-x-auto px-4 pb-3 pt-2 lg:px-1" role="group" aria-label="Filtrar canales"></div>
             <div id="search-scroll" class="thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 lg:px-1">
                 <div id="search-grid" class="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4"></div>
             </div>
         </div>
     </div>
 
-    <main class="mx-auto w-full max-w-5xl pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:px-6">
+    <main class="relative mx-auto w-full max-w-5xl pb-[calc(6.75rem+env(safe-area-inset-bottom))] lg:px-6">
 
-        <!-- Reproductor (queda fijo arriba en mobile mientras se scrollea la lista) -->
-        <section id="player" class="relative z-30 min-w-0 bg-black" aria-label="Reproductor">
-            <div id="frame" tabindex="0" class="relative aspect-video w-full overflow-hidden rounded-b-3xl bg-black lg:rounded-3xl lg:ring-1 lg:ring-white/10">
-
-                <video id="video-player" class="absolute inset-0 h-full w-full bg-black" playsinline autoplay></video>
-                <iframe id="embed-player" class="absolute inset-0 hidden h-full w-full bg-black"
-                        sandbox="allow-scripts allow-same-origin allow-presentation"
-                        allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-                        allowfullscreen referrerpolicy="no-referrer" title="Reproductor de canal"></iframe>
-                <!-- Escudo anti-publicidad: absorbe el primer toque sobre canales embebidos -->
-                <div id="ad-shield" class="absolute inset-0 z-[5] hidden"></div>
-
-                <!-- Controles propios -->
-                <div id="controls" class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col bg-gradient-to-t from-black/90 via-black/50 to-transparent px-2 pb-1 pt-10 opacity-0 sm:px-3 sm:pb-2 sm:pt-12 transition-opacity duration-200">
-                    <input id="seek" type="range" min="0" max="1000" value="0" step="1" class="mb-0.5 hidden w-full" aria-label="Progreso">
-                    <div class="flex items-center gap-1">
-                        <button id="c-play" class="grid size-10 sm:size-11 place-items-center rounded-full text-white active:scale-90" aria-label="Pausar"></button>
-                        <span id="c-live" class="flex items-center gap-2 px-1 text-sm font-semibold text-brand-soft">
-                            <span class="size-2 rounded-full bg-brand animate-pulse"></span>En vivo
-                        </span>
-                        <span id="c-time" class="hidden px-1 text-xs tabular-nums text-zinc-300"></span>
-                        <span class="flex-1"></span>
-                        <button id="c-mute" class="grid size-10 sm:size-11 place-items-center rounded-full text-white active:scale-90" aria-label="Silenciar"></button>
-                        <button id="c-fs" class="grid size-10 sm:size-11 place-items-center rounded-full text-white active:scale-90" aria-label="Pantalla completa"></button>
-                    </div>
-                </div>
-
-                <!-- Inicio -->
-                <div id="ov-idle" class="idle-pitch absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-6 text-center">
-                    <!-- Líneas de cancha: círculo central y línea de mitad de cancha -->
-                    <svg class="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#2f6bff" stroke-opacity=".35" stroke-width="1.2" aria-hidden="true">
-                        <line x1="160" y1="0" x2="160" y2="180"/>
-                        <circle cx="160" cy="90" r="38"/>
-                        <circle cx="160" cy="90" r="2.2" fill="#2f6bff" fill-opacity=".5" stroke="none"/>
-                        <rect x="-1" y="55" width="30" height="70"/>
-                        <rect x="291" y="55" width="30" height="70"/>
-                    </svg>
-                    <img src="logotvoriginal-.png" alt="" width="64" height="64"
-                         onerror="this.onerror=null;this.src='https://offsidetv.netlify.app/logotvoriginal-.png'"
-                         class="relative size-16 rounded-2xl bg-black/60 object-contain p-1 ring-1 ring-white/15 sm:size-20">
-                    <p class="relative mt-1 font-display text-base font-semibold sm:text-lg">Elegí un canal</p>
-                    <p class="relative max-w-xs text-sm text-muted">Tocá cualquiera de la lista para verlo en vivo.</p>
-                </div>
-
-                <!-- Cargando -->
-                <div id="ov-loading" class="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-black/55">
-                    <div class="size-10 animate-spin rounded-full border-[3px] border-brand/25 border-t-brand-soft" role="status" aria-label="Cargando"></div>
-                </div>
-
-                <!-- Controles del mini reproductor -->
-                <div class="mini-ui">
-                    <button id="mini-expand" class="absolute inset-0 z-30" aria-label="Ampliar reproductor"></button>
-                    <button id="mini-play" class="absolute bottom-1.5 left-1.5 z-40 grid size-9 place-items-center rounded-full bg-black/60 text-white backdrop-blur active:scale-90" aria-label="Pausar"></button>
-                    <button id="mini-close" class="absolute right-1.5 top-1.5 z-40 grid size-8 place-items-center rounded-full bg-black/60 text-white backdrop-blur active:scale-90" aria-label="Cerrar reproductor">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-                    </button>
-                </div>
-
-                <!-- Error -->
-                <div id="ov-error" class="absolute inset-0 z-10 hidden flex-col items-center justify-center gap-3 bg-black px-6 text-center">
-                    <p class="font-display text-base font-semibold">No se pudo reproducir</p>
-                    <p id="error-text" class="max-w-sm text-sm text-muted"></p>
-                    <div class="mt-1 flex flex-wrap justify-center gap-2">
-                        <button id="btn-retry" class="h-11 rounded-full bg-brand px-5 text-sm font-semibold text-white active:scale-95">Reintentar</button>
-                        <button id="btn-next" class="hidden h-11 rounded-full bg-ink-800 px-5 text-sm font-semibold text-zinc-100 ring-1 ring-white/10 active:scale-95">Probar otra opción</button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- Información del canal (aparece al elegir uno) -->
-        <section id="info" class="hidden flex min-w-0 flex-col gap-3 px-4 py-4 lg:px-1" aria-label="Canal actual">
-            <div class="flex items-center gap-3">
-                <div id="info-logo" class="shrink-0"></div>
-                <div class="min-w-0 flex-1">
-                    <h1 id="info-name" class="truncate font-display text-[15px] font-semibold sm:text-lg">Ningún canal seleccionado</h1>
-                    <p id="info-sub" class="mt-0.5 flex items-center gap-2 text-sm text-muted"></p>
-                </div>
-                <button id="btn-pip" class="hidden size-10 shrink-0 place-items-center rounded-full bg-ink-800 text-zinc-200 ring-1 ring-white/10 active:scale-95" aria-label="Imagen en imagen">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor"/></svg>
-                </button>
-                <button id="btn-fav" class="hidden size-10 shrink-0 place-items-center rounded-full bg-ink-800 ring-1 ring-white/10 active:scale-95" aria-label="Agregar a favoritos" aria-pressed="false"></button>
-            </div>
-            <div id="options" class="no-scrollbar hidden gap-2 overflow-x-auto" role="group" aria-label="Opciones de señal"></div>
-        </section>
-
-        <!-- Más canales: aparece mientras se mira uno, para cambiar rápido -->
-        <section id="strip" class="hidden pb-2" aria-label="Más canales">
-            <div class="flex items-center justify-between px-4 pb-3 lg:px-1">
-                <h2 class="font-display text-[17px] font-semibold tracking-tight">Más canales</h2>
-                <div class="flex gap-2">
-                    <button id="strip-prev" class="grid size-9 place-items-center rounded-full bg-ink-800 text-zinc-200 ring-1 ring-white/10 active:scale-90" aria-label="Canal anterior"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-                    <button id="strip-next" class="grid size-9 place-items-center rounded-full bg-ink-800 text-zinc-200 ring-1 ring-white/10 active:scale-90" aria-label="Canal siguiente"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-                </div>
-            </div>
-            <div id="strip-list" class="no-scrollbar relative flex snap-x gap-3 overflow-x-auto px-4 pb-1 scroll-px-4"></div>
-        </section>
-
-        <!-- Inicio: filas por categoría -->
+        <!-- Inicio -->
         <section id="view-home" class="pt-2" aria-label="Inicio">
-            <div id="home-title" class="px-4 pt-4 lg:px-1">
-                <p id="home-date" class="text-[13px] font-semibold uppercase tracking-wide text-brand-soft"></p>
-                <h1 id="home-greet" class="font-display text-[34px] font-bold leading-tight tracking-tight"></h1>
+            <div id="home-title" class="px-4 pt-3 lg:px-1">
+                <p id="home-date" class="text-[11px] font-bold uppercase tracking-wider text-brand-soft"></p>
+                <h1 id="home-greet" class="font-display text-[26px] font-extrabold leading-tight tracking-tight"></h1>
             </div>
-            <div id="home-chips" class="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-1 pt-3" role="group" aria-label="Categorías"></div>
             <div id="home-rows" class="flex flex-col gap-7 pt-3">
-                    <div>
-                        <div class="mx-4 mb-3 h-5 w-32 animate-pulse rounded-md bg-ink-800"></div>
-                        <div class="flex gap-3 overflow-hidden px-4"><div class="aspect-[16/10] w-[43vw] max-w-[200px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div><div class="aspect-[16/10] w-[43vw] max-w-[200px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div><div class="aspect-[16/10] w-[43vw] max-w-[200px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div></div>
+                <div>
+                    <div class="mx-4 mb-3 h-5 w-32 animate-pulse rounded-md bg-ink-800"></div>
+                    <div class="flex gap-3 overflow-hidden px-4">
+                        <div class="h-[170px] w-[58vw] max-w-[220px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div>
+                        <div class="h-[170px] w-[58vw] max-w-[220px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div>
+                        <div class="h-[170px] w-[58vw] max-w-[220px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div>
                     </div>
-                    <div>
-                        <div class="mx-4 mb-3 h-5 w-32 animate-pulse rounded-md bg-ink-800"></div>
-                        <div class="flex gap-3 overflow-hidden px-4"><div class="aspect-[16/10] w-[43vw] max-w-[200px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div><div class="aspect-[16/10] w-[43vw] max-w-[200px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div><div class="aspect-[16/10] w-[43vw] max-w-[200px] shrink-0 animate-pulse rounded-2xl bg-ink-800"></div></div>
-                    </div>
+                </div>
             </div>
         </section>
 
         <!-- Favoritos -->
         <section id="view-favs" class="hidden px-4 pt-4 lg:px-1" aria-label="Favoritos">
-            <h2 class="font-display text-xl font-semibold tracking-tight">Favoritos</h2>
+            <h2 class="font-display text-lg font-bold tracking-tight">Favoritos</h2>
             <div id="favs-grid" class="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4"></div>
         </section>
 
         <!-- Películas -->
         <section id="view-movies" class="hidden px-4 pt-4 lg:px-1" aria-label="Películas">
             <div id="movies-browse">
-                <h2 class="font-display text-xl font-semibold tracking-tight">Películas</h2>
+                <h2 class="font-display text-lg font-bold tracking-tight">Películas</h2>
                 <div id="movies-chips" class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Categorías de películas"></div>
                 <div id="movies-grid" class="mt-4 grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 md:grid-cols-5"></div>
                 <div class="flex justify-center py-6">
                     <button id="movies-more" type="button" class="hidden h-11 rounded-full bg-ink-800 px-6 text-sm font-semibold text-zinc-100 ring-1 ring-white/10 active:scale-95">Ver más</button>
                 </div>
             </div>
-            <!-- Reproductor de la película elegida -->
             <div id="movie-detail" class="hidden"></div>
         </section>
 
         <!-- Series -->
         <section id="view-series" class="hidden px-4 pt-4 lg:px-1" aria-label="Series">
             <div id="series-browse">
-                <h2 class="font-display text-xl font-semibold tracking-tight">Series</h2>
+                <h2 class="font-display text-lg font-bold tracking-tight">Series</h2>
                 <div id="series-chips" class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Filtros de series"></div>
                 <div id="series-grid" class="mt-4 grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 md:grid-cols-5"></div>
                 <div class="flex justify-center py-6">
                     <button id="series-more" type="button" class="hidden h-11 rounded-full bg-ink-800 px-6 text-sm font-semibold text-zinc-100 ring-1 ring-white/10 active:scale-95">Ver más</button>
                 </div>
             </div>
-            <!-- Ficha de la serie: reproductor, temporadas y capítulos -->
             <div id="serie-detail" class="hidden"></div>
         </section>
     </main>
 
-    <!-- Navegación inferior -->
-    <nav class="fixed inset-x-4 bottom-[max(env(safe-area-inset-bottom),.75rem)] z-40 mx-auto max-w-sm rounded-[30px] border border-white/10 bg-ink-800/70 shadow-[0_14px_44px_-10px_rgba(0,0,0,.85)] backdrop-blur-2xl" aria-label="Secciones">
+    <!-- Pantalla de reproducción: se abre al elegir un canal -->
+    <div id="watch" class="fixed inset-0 z-[60] hidden overflow-y-auto overscroll-contain bg-[#050608]" role="dialog" aria-label="Reproduciendo canal">
+        <div class="pointer-events-none fixed inset-x-0 top-0 h-72 bg-gradient-to-b from-[#0a84ff]/14 via-violet-600/5 to-transparent blur-3xl"></div>
+        <div class="relative mx-auto w-full max-w-5xl pb-[calc(2rem+env(safe-area-inset-bottom))] lg:px-6">
+            <div class="flex items-center gap-3 px-4 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] lg:px-1">
+                <button id="watch-back" type="button" class="flex h-10 items-center gap-1.5 rounded-full bg-white/[0.08] pl-3 pr-4 text-sm font-semibold text-white ring-1 ring-white/10 transition hover:bg-white/15 active:scale-95" aria-label="Volver">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+                    Volver
+                </button>
+            </div>
+        <!-- Reproductor -->
+        <section id="player" class="relative z-30 min-w-0 bg-transparent px-4 lg:px-0" aria-label="Reproductor">
+            <div id="frame" tabindex="0" class="relative aspect-video w-full overflow-hidden rounded-[28px] bg-black ring-1 ring-white/10 shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]">
+                <video id="video-player" class="absolute inset-0 h-full w-full bg-black" playsinline autoplay></video>
+                <iframe id="embed-player" class="absolute inset-0 hidden h-full w-full bg-black"
+                        sandbox="allow-scripts allow-same-origin allow-presentation"
+                        allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                        allowfullscreen referrerpolicy="no-referrer" title="Reproductor de canal"></iframe>
+                <div id="ad-shield" class="absolute inset-0 z-[5] hidden"></div>
+
+                <!-- Barra superior (nombre del canal) -->
+                <div id="frame-top" class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-3 bg-gradient-to-b from-black/75 via-black/30 to-transparent px-3.5 pb-10 pt-3 opacity-0 transition-opacity duration-300">
+                    <div id="frame-logo" class="shrink-0"></div>
+                    <div class="min-w-0 flex-1">
+                        <p id="frame-title" class="truncate font-display text-sm font-bold leading-tight text-white sm:text-base"></p>
+                        <p id="frame-sub" class="truncate text-[11px] font-medium text-zinc-300"></p>
+                    </div>
+                    <span class="flex shrink-0 items-center gap-1.5 rounded-full glass-light px-2.5 py-1">
+                        <span class="live-dot size-1.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-white">En vivo</span>
+                    </span>
+                </div>
+
+                <!-- Controles -->
+                <div id="controls" class="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2.5 pb-2.5 pt-12 opacity-0 transition-opacity duration-300 sm:px-3.5 sm:pb-3.5">
+                    <input id="seek" type="range" min="0" max="1000" value="0" step="1" class="mb-0.5 hidden w-full" aria-label="Progreso">
+                    <div class="flex items-center gap-1 rounded-2xl bg-black/45 px-1.5 py-1 ring-1 ring-white/10 backdrop-blur-xl">
+                        <button id="c-play" class="grid size-10 place-items-center rounded-full bg-white text-ink-950 shadow-lg shadow-black/30 transition active:scale-90 sm:size-11" aria-label="Pausar"></button>
+                        <span id="c-live" class="flex items-center gap-2 px-2.5 text-[11px] font-bold uppercase tracking-wider text-white">
+                            <span class="live-dot size-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>En vivo
+                        </span>
+                        <span id="c-time" class="hidden px-2 text-xs font-medium tabular-nums text-zinc-200"></span>
+                        <span class="flex-1"></span>
+                        <button id="c-mute" class="grid size-10 place-items-center rounded-full text-white transition hover:bg-white/10 active:scale-90 sm:size-11" aria-label="Silenciar"></button>
+                        <button id="c-fs" class="grid size-10 place-items-center rounded-full text-white transition hover:bg-white/10 active:scale-90 sm:size-11" aria-label="Pantalla completa"></button>
+                    </div>
+                </div>
+
+                <!-- Estado Idle (sin uso) -->
+                <div id="ov-idle" class="hidden" aria-hidden="true"></div>
+
+                <!-- Cargando -->
+                <div id="ov-loading" class="pointer-events-none absolute inset-0 z-10 hidden flex-col items-center justify-center gap-3 bg-black/55 backdrop-blur-[2px]">
+                    <div class="relative grid size-14 place-items-center" role="status" aria-label="Cargando">
+                        <div class="absolute inset-0 animate-spin rounded-full border-[3px] border-white/10 border-t-brand-soft"></div>
+                        <span class="live-dot size-2.5 rounded-full bg-brand-soft shadow-[0_0_14px_#5cb8ff]"></span>
+                    </div>
+                    <p class="text-xs font-semibold tracking-wide text-zinc-300">Conectando señal…</p>
+                </div>
+
+                <!-- Mini reproductor -->
+                <div class="mini-ui">
+                    <button id="mini-expand" class="absolute inset-0 z-30" aria-label="Ampliar reproductor"></button>
+                    <button id="mini-play" class="absolute bottom-1.5 left-1.5 z-40 grid size-9 place-items-center rounded-full bg-black/65 text-white backdrop-blur active:scale-90" aria-label="Pausar"></button>
+                    <button id="mini-close" class="absolute right-1.5 top-1.5 z-40 grid size-8 place-items-center rounded-full bg-black/65 text-white backdrop-blur active:scale-90" aria-label="Cerrar reproductor">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                    </button>
+                </div>
+
+                <!-- Error -->
+                <div id="ov-error" class="absolute inset-0 z-10 hidden flex-col items-center justify-center gap-2 bg-black/90 px-6 text-center backdrop-blur-md">
+                    <div class="grid size-12 place-items-center rounded-full bg-white/[0.07] text-brand-soft ring-1 ring-white/10">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16.5v.01"/><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+                    </div>
+                    <p class="mt-1 font-display text-base font-bold">No se pudo reproducir</p>
+                    <p id="error-text" class="max-w-sm text-sm text-muted"></p>
+                    <div class="mt-2 flex flex-wrap justify-center gap-2">
+                        <button id="btn-retry" class="h-10 rounded-full bg-white px-5 text-sm font-bold text-ink-950 shadow-lg shadow-white/10 active:scale-95">Reintentar</button>
+                        <button id="btn-next" class="hidden h-10 rounded-full glass-light px-5 text-sm font-semibold text-white active:scale-95">Probar otra opción</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Info del canal actual -->
+        <section id="info" class="hidden flex min-w-0 flex-col gap-3 mx-4 mt-4 rounded-3xl bg-white/[0.04] p-4 ring-1 ring-white/10 backdrop-blur-xl lg:mx-1" aria-label="Canal actual">
+            <div class="flex items-center gap-3">
+                <div id="info-logo" class="shrink-0"></div>
+                <div class="min-w-0 flex-1">
+                    <h1 id="info-name" class="truncate font-display text-lg font-extrabold tracking-tight sm:text-xl">Ningún canal seleccionado</h1>
+                    <p id="info-sub" class="mt-0.5 flex items-center gap-2 text-xs text-muted sm:text-sm"></p>
+                </div>
+                <button id="btn-pip" class="hidden size-11 shrink-0 place-items-center rounded-2xl bg-white/[0.07] text-zinc-200 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-95" aria-label="Imagen en imagen">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1" fill="currentColor"/></svg>
+                </button>
+                <button id="btn-fav" class="hidden size-11 shrink-0 place-items-center rounded-2xl bg-white/[0.07] ring-1 ring-white/10 transition hover:bg-white/15 active:scale-95" aria-label="Agregar a favoritos" aria-pressed="false"></button>
+            </div>
+            <p id="options-label" class="hidden items-center gap-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400"></p>
+            <div id="options" class="no-scrollbar hidden w-full gap-1 overflow-x-auto rounded-2xl bg-black/30 p-1 ring-1 ring-white/5" role="group" aria-label="Opciones de señal"></div>
+        </section>
+
+        <!-- Tira rápida de canales -->
+        <section id="strip" class="hidden pb-2 pt-5" aria-label="Más canales">
+            <div class="flex items-center justify-between px-4 pb-3 lg:px-1">
+                <h2 class="font-display text-lg font-bold tracking-tight">Más canales</h2>
+                <div class="flex gap-2">
+                    <button id="strip-prev" class="grid size-9 place-items-center rounded-full bg-white/[0.07] text-zinc-200 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-90" aria-label="Canal anterior"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
+                    <button id="strip-next" class="grid size-9 place-items-center rounded-full bg-white/[0.07] text-zinc-200 ring-1 ring-white/10 transition hover:bg-white/15 active:scale-90" aria-label="Canal siguiente"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></button>
+                </div>
+            </div>
+            <div id="strip-list" class="no-scrollbar relative flex snap-x gap-3.5 overflow-x-auto px-4 pb-1 scroll-px-4"></div>
+        </section>
+
+        </div>
+    </div>
+
+    <!-- Dock de navegación inferior -->
+    <nav class="fixed inset-x-4 bottom-[max(env(safe-area-inset-bottom),.75rem)] z-40 mx-auto max-w-sm rounded-3xl border border-white/10 glass shadow-2xl shadow-black" aria-label="Secciones">
         <div class="mx-auto flex max-w-md items-stretch justify-around px-2">
-            <button id="nav-home" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1 pt-1.5 text-[11px] font-semibold transition-colors active:scale-95">
-                <span class="pill grid h-8 w-14 place-items-center rounded-full transition-colors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg></span>
+            <button id="nav-home" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1.5 pt-1.5 text-[10px] font-semibold transition-colors active:scale-95">
+                <span class="pill grid h-8 w-12 place-items-center rounded-full transition-colors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg></span>
                 <span>Inicio</span>
             </button>
-            <button id="nav-movies" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1 pt-1.5 text-[11px] font-semibold transition-colors active:scale-95">
-                <span class="pill grid h-8 w-14 place-items-center rounded-full transition-colors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></svg></span>
-                <span>Películas</span>
-            </button>
-            <button id="nav-series" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1 pt-1.5 text-[11px] font-semibold transition-colors active:scale-95">
-                <span class="pill grid h-8 w-14 place-items-center rounded-full transition-colors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
-                <span>Series</span>
-            </button>
-            <button id="nav-search" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1 pt-1.5 text-[11px] font-semibold transition-colors active:scale-95">
-                <span class="pill grid h-8 w-14 place-items-center rounded-full transition-colors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></span>
+            <button id="nav-search" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1.5 pt-1.5 text-[10px] font-semibold transition-colors active:scale-95">
+                <span class="pill grid h-8 w-12 place-items-center rounded-full transition-colors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></span>
                 <span>Buscar</span>
             </button>
-            <button id="nav-favs" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1 pt-1.5 text-[11px] font-semibold transition-colors active:scale-95">
-                <span class="pill grid h-8 w-14 place-items-center rounded-full transition-colors"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span>
+            <button id="nav-favs" class="nav-btn flex min-w-[58px] flex-col items-center gap-0.5 pb-1.5 pt-1.5 text-[10px] font-semibold transition-colors active:scale-95">
+                <span class="pill grid h-8 w-12 place-items-center rounded-full transition-colors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span>
                 <span>Favoritos</span>
             </button>
         </div>
